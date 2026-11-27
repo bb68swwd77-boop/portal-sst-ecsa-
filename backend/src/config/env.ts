@@ -12,6 +12,8 @@ const envSchema = z.object({
     .default("true")
     .transform((v) => v === "true"),
   SESSION_TTL_HOURS: z.coerce.number().default(8),
+  // Clave de la exportación para la hoja de Google (mínimo 32 caracteres; sin ella, apagada).
+  EXPORT_API_TOKEN: z.string().optional(),
   DEMO_MODE: z
     .string()
     .default("false")

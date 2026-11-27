@@ -22,6 +22,7 @@ import { adminDashboardRouter } from "./routes/admin/dashboard.routes";
 import { adminFilesRouter } from "./routes/admin/files.routes";
 import { filesRouter } from "./routes/files.routes";
 import { adminDashboardLinkRouter, dashboardLinkRouter } from "./routes/dashboardLink.routes";
+import { exportRouter } from "./routes/export.routes";
 
 export function createApp() {
   const app = express();
@@ -86,6 +87,7 @@ export function createApp() {
   app.use("/api/admin/evaluations", adminEvaluationsRouter);
   app.use("/api/admin/reports", adminReportsRouter);
   app.use("/api/admin/audit", adminAuditRouter);
+  app.use("/api/export", exportRouter);
 
   app.use((req, res) => {
     res.status(404).json({ error: "Recurso no encontrado." });

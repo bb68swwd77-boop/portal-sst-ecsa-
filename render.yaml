@@ -37,6 +37,10 @@ services:
         value: "8"
       - key: DEMO_MODE
         value: "true"
+      # Clave para que la hoja de Google lea el reporte (se crea a mano en el
+      # dashboard; sin ella la exportación queda apagada).
+      - key: EXPORT_API_TOKEN
+        sync: false
       - key: CORS_ORIGIN
         value: "https://ecsa-sst-frontend.onrender.com"
 
