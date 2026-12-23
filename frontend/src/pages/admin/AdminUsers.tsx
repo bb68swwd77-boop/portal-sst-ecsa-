@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "../../api/client";
 import { Modal } from "../../components/Modal";
+import { TempPasswordBox } from "../../components/TempPasswordBox";
 import { useToast } from "../../context/ToastContext";
 import { useAuth } from "../../context/AuthContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -54,6 +55,7 @@ export function AdminUsersPage() {
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
   const [tempPassword, setTempPassword] = useState<string | null>(null);
+  const [resetResult, setResetResult] = useState<{ user: AdminUser; password: string } | null>(null);
   const [editingUser, setEditingUser] = useState<AdminUser | null>(null);
   const [editForm, setEditForm] = useState(emptyForm);
   const [editError, setEditError] = useState<string | null>(null);
@@ -105,9 +107,14 @@ export function AdminUsersPage() {
     await load();
   }
 
-  async function resetPassword(id: string) {
-    const res = await api.post<{ temporaryPassword: string }>(`/admin/users/${id}/reset-password`);
-    notify(`${t("Contraseña temporal generada:")} ${res.temporaryPassword}`, "info");
+  async function resetPassword(u: AdminUser) {
+    try {
+      const res = await api.post<{ temporaryPassword: string }>(`/admin/users/${u.id}/reset-password`);
+      setResetResult({ user: u, password: res.temporaryPassword });
+      await load();
+    } catch (err) {
+      notify(err instanceof ApiError ? t(err.message) : t("No fue posible restablecer la clave."), "danger");
+    }
   }
 
   function openEdit(u: AdminUser) {
@@ -232,7 +239,7 @@ export function AdminUsersPage() {
                       {t("Desbloquear")}
                     </button>
                   )}
-                  <button className="btn-link" onClick={() => resetPassword(u.id)}>
+                  <button className="btn-link" onClick={() => resetPassword(u)}>
                     {t("Restablecer clave")}
                   </button>
                 </td>
@@ -268,12 +275,13 @@ export function AdminUsersPage() {
             setTempPassword(null);
             setError(null);
           }}
+          closeOnBackdrop={!tempPassword}
         >
           {tempPassword ? (
             <div className="alert alert-success">
-              {t("Usuario creado. Contraseña temporal:")} <strong>{tempPassword}</strong>
-              <br />
-              {t("Compártala de forma segura; el usuario deberá cambiarla en su primer acceso.")}
+              <p>{t("Usuario creado. Contraseña temporal:")}</p>
+              <TempPasswordBox password={tempPassword} />
+              <p>{t("Compártala de forma segura; el usuario deberá cambiarla en su primer acceso.")}</p>
             </div>
           ) : (
             <form onSubmit={handleCreate} noValidate>
@@ -358,6 +366,23 @@ export function AdminUsersPage() {
               </button>
             </form>
           )}
+        </Modal>
+      )}
+
+      {resetResult && (
+        <Modal title={t("Contraseña temporal")} onClose={() => setResetResult(null)} closeOnBackdrop={false}>
+          <p>
+            <strong>
+              {resetResult.user.firstName} {resetResult.user.lastName}
+            </strong>
+            {resetResult.user.code && ` · ${t("Código")}: ${resetResult.user.code}`}
+          </p>
+          <TempPasswordBox password={resetResult.password} />
+          <p className="text-muted">{t("Cópiela antes de cerrar esta ventana: no se volverá a mostrar.")}</p>
+          <p className="text-muted">{t("Compártala de forma segura; el usuario deberá cambiarla en su primer acceso.")}</p>
+          <button type="button" className="btn btn-secondary" onClick={() => setResetResult(null)}>
+            {t("Cerrar")}
+          </button>
         </Modal>
       )}
 

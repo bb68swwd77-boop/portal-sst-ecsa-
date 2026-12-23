@@ -716,6 +716,22 @@ h4 {
   margin-top: 4px;
 }
 
+/* Contraseña temporal con botón de copiar. */
+.temp-password {
+  margin: 8px 0;
+}
+
+.temp-password input {
+  flex: 1;
+  min-width: 0;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 18px;
+  padding: 8px 12px;
+  background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
 .form-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
