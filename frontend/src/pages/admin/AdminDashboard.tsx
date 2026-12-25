@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { PowerBiCard } from "../../components/PowerBiCard";
+import { LoadError } from "../../components/LoadError";
 import { useLanguage } from "../../context/LanguageContext";
 
 interface DashboardData {
@@ -17,10 +18,19 @@ export function AdminDashboardPage() {
   const { t } = useLanguage();
   const [data, setData] = useState<DashboardData | null>(null);
 
-  useEffect(() => {
-    api.get<DashboardData>("/admin/dashboard").then(setData);
-  }, []);
+  const [failed, setFailed] = useState(false);
 
+  function load() {
+    setFailed(false);
+    api
+      .get<DashboardData>("/admin/dashboard")
+      .then(setData)
+      .catch(() => setFailed(true));
+  }
+
+  useEffect(load, []);
+
+  if (failed) return <LoadError onRetry={load} />;
   if (!data) return <div className="empty-state">{t("Cargando…")}</div>;
 
   return (

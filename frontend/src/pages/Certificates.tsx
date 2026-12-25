@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
 import { useLanguage } from "../context/LanguageContext";
+import { LoadError } from "../components/LoadError";
 import type { Certificate } from "../types";
 import badgeCertificado from "../assets/badge-certificado.webp";
 
@@ -8,9 +9,17 @@ export function CertificatesPage() {
   const { t } = useLanguage();
   const [certificates, setCertificates] = useState<Certificate[] | null>(null);
 
-  useEffect(() => {
-    api.get<{ certificates: Certificate[] }>("/certificates/mine").then((res) => setCertificates(res.certificates));
-  }, []);
+  const [failed, setFailed] = useState(false);
+
+  function load() {
+    setFailed(false);
+    api
+      .get<{ certificates: Certificate[] }>("/certificates/mine")
+      .then((res) => setCertificates(res.certificates))
+      .catch(() => setFailed(true));
+  }
+
+  useEffect(load, []);
 
   return (
     <div>
@@ -18,6 +27,9 @@ export function CertificatesPage() {
         <h2 className="page-title">{t("Mis certificados")}</h2>
         <p className="page-subtitle">{t("Un certificado por cada módulo que aprueba.")}</p>
       </div>
+
+      {failed && <LoadError onRetry={load} />}
+      {!failed && !certificates && <div className="empty-state">{t("Cargando…")}</div>}
 
       {certificates && certificates.length === 0 && (
         <div className="empty-state card">{t("Aún no tiene certificados emitidos.")}</div>

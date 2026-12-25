@@ -24,6 +24,60 @@ function buildAssignmentMatchFilter(user: UserForAssignment) {
   ].filter(Boolean) as any;
 }
 
+export interface AssignmentRow {
+  courseId: string;
+  moduleId: string | null;
+  targetType: string;
+  targetValue: string | null;
+  userId: string | null;
+  dueAt: Date | null;
+}
+
+export const assignmentRowSelect = {
+  courseId: true,
+  moduleId: true,
+  targetType: true,
+  targetValue: true,
+  userId: true,
+  dueAt: true,
+} as const;
+
+// La misma regla que buildAssignmentMatchFilter, aplicada en memoria.
+function assignmentMatchesUser(a: AssignmentRow, user: UserForAssignment): boolean {
+  switch (a.targetType) {
+    case "ALL":
+      return true;
+    case "USER":
+      return a.userId === user.id;
+    case "COMPANY":
+      return Boolean(user.company) && a.targetValue === user.company;
+    case "AREA":
+      return Boolean(user.area) && a.targetValue === user.area;
+    case "POSITION":
+      return Boolean(user.position) && a.targetValue === user.position;
+    case "CATEGORY":
+      return Boolean(user.category) && a.targetValue === user.category;
+    default:
+      return false;
+  }
+}
+
+// Por cada curso que le corresponde al usuario: a qué módulos accede (null =
+// todos) y su fecha límite. Solo cuentan SUS asignaciones: la fecha puesta a
+// otra área o empresa no le aplica. Si tiene varias, manda la más próxima.
+export function summarizeUserAssignments(assignments: AssignmentRow[], user: UserForAssignment) {
+  const byCourse = new Map<string, { moduleIds: Set<string> | null; dueAt: Date | null }>();
+  for (const a of assignments) {
+    if (!assignmentMatchesUser(a, user)) continue;
+    const info = byCourse.get(a.courseId) ?? { moduleIds: new Set<string>(), dueAt: null };
+    if (a.moduleId === null) info.moduleIds = null;
+    else info.moduleIds?.add(a.moduleId);
+    if (a.dueAt && (!info.dueAt || a.dueAt < info.dueAt)) info.dueAt = a.dueAt;
+    byCourse.set(a.courseId, info);
+  }
+  return byCourse;
+}
+
 export async function getAssignedCourseIdsForUser(user: UserForAssignment): Promise<Set<string>> {
   const assignments = await prisma.courseAssignment.findMany({
     where: { OR: buildAssignmentMatchFilter(user) },
@@ -69,26 +123,31 @@ export async function getDashboardForUser(currentUser: AuthenticatedUser) {
   const isAdmin = currentUser.permissions.has("courses:view");
   const userId = currentUser.id;
   const user = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
-  const assignedIds = await getAssignedCourseIdsForUser(user);
+  const assignments = await prisma.courseAssignment.findMany({
+    where: { OR: buildAssignmentMatchFilter(user) },
+    select: assignmentRowSelect,
+  });
+  const mine = summarizeUserAssignments(assignments, user);
+  const assignedIds = [...mine.keys()];
 
   const courses = await prisma.course.findMany({
-    where: { id: { in: [...assignedIds] }, status: "PUBLISHED" },
+    where: { id: { in: assignedIds }, status: "PUBLISHED" },
     include: {
-      modules: { include: { lessons: true, evaluation: true }, orderBy: { order: "asc" } },
+      modules: {
+        orderBy: { order: "asc" },
+        // Para el avance solo hacen falta los ids (no el texto de las lecciones).
+        select: { id: true, lessons: { select: { id: true } }, evaluation: { select: { id: true } } },
+      },
     },
   });
 
-  const assignments = await prisma.courseAssignment.findMany({
-    where: { courseId: { in: [...assignedIds] }, OR: [{ userId: user.id }, { userId: null }] },
-  });
-
   const progressRows = await prisma.lessonProgress.findMany({
-    where: { userId, lesson: { module: { courseId: { in: [...assignedIds] } } } },
+    where: { userId, lesson: { module: { courseId: { in: assignedIds } } } },
   });
   const completedLessonIds = new Set(progressRows.filter((p) => p.completedAt).map((p) => p.lessonId));
 
   const attempts = await prisma.evaluationAttempt.findMany({
-    where: { userId, evaluation: { module: { courseId: { in: [...assignedIds] } } }, status: "SUBMITTED" },
+    where: { userId, evaluation: { module: { courseId: { in: assignedIds } } }, status: "SUBMITTED" },
     orderBy: { submittedAt: "desc" },
   });
 
@@ -97,52 +156,50 @@ export async function getDashboardForUser(currentUser: AuthenticatedUser) {
   const certCountByCourse = new Map<string, number>();
   for (const c of certificates) certCountByCourse.set(c.courseId, (certCountByCourse.get(c.courseId) ?? 0) + 1);
 
-  const items = await Promise.all(
-    courses.map(async (course) => {
-      // Solo se cuentan/muestran los módulos a los que el usuario tiene
-      // acceso — un área con una asignación acotada a un módulo puntual no
-      // debe ver el resto del curso reflejado en su avance ni conteo.
-      const accessibleModuleIds = isAdmin ? null : await getAccessibleModuleIds(user, course.id);
-      const visibleModules =
-        accessibleModuleIds === null ? course.modules : course.modules.filter((m) => accessibleModuleIds.has(m.id));
+  const items = courses.map((course) => {
+    // Solo se cuentan/muestran los módulos a los que el usuario tiene
+    // acceso — un área con una asignación acotada a un módulo puntual no
+    // debe ver el resto del curso reflejado en su avance ni conteo.
+    const accessibleModuleIds = isAdmin ? null : mine.get(course.id)!.moduleIds;
+    const visibleModules =
+      accessibleModuleIds === null ? course.modules : course.modules.filter((m) => accessibleModuleIds.has(m.id));
 
-      const totalLessons = visibleModules.reduce((acc, m) => acc + m.lessons.length, 0);
-      const completedLessons = visibleModules.reduce(
-        (acc, m) => acc + m.lessons.filter((l) => completedLessonIds.has(l.id)).length,
-        0
-      );
-      const evaluationIds = visibleModules.filter((m) => m.evaluation).map((m) => m.evaluation!.id);
-      const passedEvaluations = evaluationIds.filter((evalId) =>
-        attempts.some((a) => a.evaluationId === evalId && a.passed)
-      );
+    const totalLessons = visibleModules.reduce((acc, m) => acc + m.lessons.length, 0);
+    const completedLessons = visibleModules.reduce(
+      (acc, m) => acc + m.lessons.filter((l) => completedLessonIds.has(l.id)).length,
+      0
+    );
+    const evaluationIds = visibleModules.filter((m) => m.evaluation).map((m) => m.evaluation!.id);
+    const passedEvaluations = evaluationIds.filter((evalId) =>
+      attempts.some((a) => a.evaluationId === evalId && a.passed)
+    );
 
-      const totalUnits = totalLessons + evaluationIds.length;
-      const completedUnits = completedLessons + passedEvaluations.length;
-      const percent = totalUnits === 0 ? 0 : Math.round((completedUnits / totalUnits) * 100);
-      // El curso está completo cuando todas las lecciones y evaluaciones de los
-      // módulos asignados están hechas (cada módulo aprobado emite su certificado).
-      const assignment = assignments.find((a) => a.courseId === course.id);
+    const totalUnits = totalLessons + evaluationIds.length;
+    const completedUnits = completedLessons + passedEvaluations.length;
+    const percent = totalUnits === 0 ? 0 : Math.round((completedUnits / totalUnits) * 100);
+    // El curso está completo cuando todas las lecciones y evaluaciones de los
+    // módulos asignados están hechas (cada módulo aprobado emite su certificado).
+    const dueAt = mine.get(course.id)!.dueAt;
 
-      let status: "pending" | "in_progress" | "completed" | "overdue" = "pending";
-      if (totalUnits > 0 && percent === 100) status = "completed";
-      else if (completedUnits > 0) status = "in_progress";
-      if (assignment?.dueAt && assignment.dueAt < new Date() && status !== "completed") status = "overdue";
+    let status: "pending" | "in_progress" | "completed" | "overdue" = "pending";
+    if (totalUnits > 0 && percent === 100) status = "completed";
+    else if (completedUnits > 0) status = "in_progress";
+    if (dueAt && dueAt < new Date() && status !== "completed") status = "overdue";
 
-      return {
-        id: course.id,
-        code: course.code,
-        title: course.title,
-        description: course.description,
-        imageUrl: course.imageUrl,
-        durationMin: course.durationMin,
-        moduleCount: visibleModules.length,
-        percent,
-        status,
-        dueAt: assignment?.dueAt ?? null,
-        certificateCount: certCountByCourse.get(course.id) ?? 0,
-      };
-    })
-  );
+    return {
+      id: course.id,
+      code: course.code,
+      title: course.title,
+      description: course.description,
+      imageUrl: course.imageUrl,
+      durationMin: course.durationMin,
+      moduleCount: visibleModules.length,
+      percent,
+      status,
+      dueAt,
+      certificateCount: certCountByCourse.get(course.id) ?? 0,
+    };
+  });
 
   const stats = {
     totalAssigned: items.length,
@@ -406,5 +463,10 @@ export async function recordVideoProgress(currentUser: AuthenticatedUser, lesson
     create: { userId, lessonId, startedAt: new Date(), percentWatched: bestPercent, completedAt },
   });
 
-  return { percentWatched: progress.percentWatched, completed: Boolean(progress.completedAt) };
+  return {
+    percentWatched: progress.percentWatched,
+    completed: Boolean(progress.completedAt),
+    // Solo el aviso que la completa; los siguientes del mismo video no cuentan.
+    newlyCompleted: !existing?.completedAt && Boolean(completedAt),
+  };
 }

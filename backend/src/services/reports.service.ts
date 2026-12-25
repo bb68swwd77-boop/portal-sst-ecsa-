@@ -1,5 +1,5 @@
 import { prisma } from "../lib/prisma";
-import { getAccessibleModuleIds, getAssignedCourseIdsForUser } from "./courses.service";
+import { assignmentRowSelect, summarizeUserAssignments } from "./courses.service";
 
 export interface ReportFilters {
   courseId?: string;
@@ -27,10 +27,23 @@ export interface ReportRow {
   connectionSeconds: number;
 }
 
+// Agrupa filas por usuario.
+function groupByUser<T extends { userId: string }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.userId);
+    if (list) list.push(row);
+    else map.set(row.userId, [row]);
+  }
+  return map;
+}
+
 export async function buildTrainingReport(filters: ReportFilters): Promise<ReportRow[]> {
+  // El reporte de capacitación es sobre capacitados, no administradores.
   const users = await prisma.user.findMany({
     where: {
       isActive: true,
+      role: { key: "user" },
       company: filters.company || undefined,
       ...(filters.search
         ? {
@@ -42,39 +55,66 @@ export async function buildTrainingReport(filters: ReportFilters): Promise<Repor
           }
         : {}),
     },
-    include: { role: true },
+    select: {
+      id: true,
+      firstName: true,
+      lastName: true,
+      email: true,
+      company: true,
+      area: true,
+      position: true,
+      category: true,
+      connectionSeconds: true,
+    },
   });
 
   const courses = await prisma.course.findMany({
     where: { id: filters.courseId || undefined, status: "PUBLISHED" },
-    include: { modules: { include: { evaluation: true, lessons: true } } },
+    select: {
+      id: true,
+      title: true,
+      modules: {
+        orderBy: { order: "asc" },
+        select: { id: true, order: true, title: true, evaluation: { select: { id: true } }, lessons: { select: { id: true } } },
+      },
+    },
   });
+
+  // Todo en unas pocas consultas: el costo ya no crece con cada persona.
+  const userIds = users.map((u) => u.id);
+  const [assignments, progressRows, attemptRows, certificateRows] = await Promise.all([
+    prisma.courseAssignment.findMany({ where: { courseId: { in: courses.map((c) => c.id) } }, select: assignmentRowSelect }),
+    prisma.lessonProgress.findMany({
+      where: { userId: { in: userIds }, completedAt: { not: null } },
+      select: { userId: true, lessonId: true },
+    }),
+    prisma.evaluationAttempt.findMany({
+      where: { userId: { in: userIds }, status: "SUBMITTED" },
+      select: { userId: true, evaluationId: true, passed: true, score: true },
+    }),
+    prisma.certificate.findMany({
+      where: { userId: { in: userIds }, revokedAt: null },
+      select: { userId: true, courseId: true, code: true, issuedAt: true },
+    }),
+  ]);
+  const progressByUser = groupByUser(progressRows);
+  const attemptsByUser = groupByUser(attemptRows);
+  const certificatesByUser = groupByUser(certificateRows);
 
   const rows: ReportRow[] = [];
 
   for (const user of users) {
-    if (user.role.key !== "user") continue; // el reporte de capacitación es sobre capacitados, no administradores
-    const assignedIds = await getAssignedCourseIdsForUser(user);
-    const relevantCourses = courses.filter((c) => assignedIds.has(c.id));
-    if (relevantCourses.length === 0) continue;
+    const mine = summarizeUserAssignments(assignments, user);
+    const completedLessonIds = new Set((progressByUser.get(user.id) ?? []).map((p) => p.lessonId));
+    const attempts = attemptsByUser.get(user.id) ?? [];
+    const certificates = certificatesByUser.get(user.id) ?? [];
 
-    const [progressRows, attempts, certificates, assignments] = await Promise.all([
-      prisma.lessonProgress.findMany({ where: { userId: user.id, lesson: { module: { courseId: { in: relevantCourses.map((c) => c.id) } } } } }),
-      prisma.evaluationAttempt.findMany({
-        where: { userId: user.id, status: "SUBMITTED", evaluation: { module: { courseId: { in: relevantCourses.map((c) => c.id) } } } },
-      }),
-      prisma.certificate.findMany({ where: { userId: user.id, revokedAt: null, courseId: { in: relevantCourses.map((c) => c.id) } } }),
-      prisma.courseAssignment.findMany({ where: { courseId: { in: relevantCourses.map((c) => c.id) }, OR: [{ userId: user.id }, { userId: null }] } }),
-    ]);
-    const completedLessonIds = new Set(progressRows.filter((p) => p.completedAt).map((p) => p.lessonId));
-    const certsByCourse = new Map<string, typeof certificates>();
-    for (const c of certificates) certsByCourse.set(c.courseId, [...(certsByCourse.get(c.courseId) ?? []), c]);
-
-    for (const course of relevantCourses) {
+    for (const course of courses) {
+      const info = mine.get(course.id);
+      if (!info) continue;
       // Solo los módulos asignados al usuario (todos, o los de sus asignaciones
       // por módulo puntual) cuentan para su avance.
-      const accessibleModuleIds = await getAccessibleModuleIds(user, course.id);
-      const visibleModules = accessibleModuleIds === null ? course.modules : course.modules.filter((m) => accessibleModuleIds.has(m.id));
+      const visibleModules = info.moduleIds === null ? course.modules : course.modules.filter((m) => info.moduleIds!.has(m.id));
 
       const totalLessons = visibleModules.reduce((a, m) => a + m.lessons.length, 0);
       const completedLessons = visibleModules.reduce((a, m) => a + m.lessons.filter((l) => completedLessonIds.has(l.id)).length, 0);
@@ -84,17 +124,18 @@ export async function buildTrainingReport(filters: ReportFilters): Promise<Repor
       const totalUnits = totalLessons + evaluationIds.length;
       const completedUnits = completedLessons + passedEvals.length;
       const percent = totalUnits === 0 ? 0 : Math.round((completedUnits / totalUnits) * 100);
-      const courseCerts = (certsByCourse.get(course.id) ?? []).sort((a, b) => a.issuedAt.getTime() - b.issuedAt.getTime());
+      const courseCerts = certificates
+        .filter((c) => c.courseId === course.id)
+        .sort((a, b) => a.issuedAt.getTime() - b.issuedAt.getTime());
       const approvedModules = visibleModules
         .filter((m) => m.evaluation && passedEvals.includes(m.evaluation.id))
         .map((m) => `Módulo ${m.order} · ${m.title}`);
-      const assignment = assignments.find((a) => a.courseId === course.id);
       const bestScore = courseAttempts.length ? Math.max(...courseAttempts.map((a) => a.score ?? 0)) : null;
 
       let status: ReportRow["status"] = "pending";
       if (totalUnits > 0 && percent === 100) status = "completed";
       else if (completedUnits > 0) status = "in_progress";
-      if (assignment?.dueAt && assignment.dueAt < new Date() && status !== "completed") status = "overdue";
+      if (info.dueAt && info.dueAt < new Date() && status !== "completed") status = "overdue";
 
       if (filters.status && filters.status !== status) continue;
 
@@ -111,7 +152,7 @@ export async function buildTrainingReport(filters: ReportFilters): Promise<Repor
         approvedModules,
         bestScore,
         certificateCode: courseCerts.length ? courseCerts.map((c) => c.code).join(" | ") : null,
-        dueAt: assignment?.dueAt ?? null,
+        dueAt: info.dueAt,
         completedAt: percent === 100 && courseCerts.length ? courseCerts[courseCerts.length - 1].issuedAt : null,
         connectionSeconds: user.connectionSeconds,
       });

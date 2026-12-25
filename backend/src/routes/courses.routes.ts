@@ -63,8 +63,8 @@ coursesRouter.post(
   validateBody(videoProgressSchema),
   asyncHandler(async (req, res) => {
     await assertCourseAccess(req.currentUser!, req.params.id);
-    const result = await recordVideoProgress(req.currentUser!, req.params.lessonId, req.body.percentWatched);
-    if (result.completed) {
+    const { newlyCompleted, ...result } = await recordVideoProgress(req.currentUser!, req.params.lessonId, req.body.percentWatched);
+    if (newlyCompleted) {
       await audit({
         userId: req.currentUser!.id,
         action: "lesson.completed",

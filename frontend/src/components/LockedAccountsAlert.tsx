@@ -34,8 +34,16 @@ export function LockedAccountsAlert() {
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(load, REFRESH_MS);
-    return () => window.clearInterval(timer);
+    // Con la pestaña oculta no se consulta: así el servidor y la base pueden descansar.
+    const tick = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    const timer = window.setInterval(tick, REFRESH_MS);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, [load]);
 
   async function unlock(id: string) {

@@ -5,7 +5,7 @@ import { useDashboardLink } from "../hooks/useDashboardLink";
 import { useLanguage } from "../context/LanguageContext";
 import { LanguageToggle } from "./LanguageToggle";
 import { LockedAccountsAlert } from "./LockedAccountsAlert";
-import logoEcsa from "../assets/logo-ecsa.png";
+import logoEcsa from "../assets/logo-ecsa-web.webp";
 
 const USER_LINKS = [
   { to: "/portal", label: "Mi capacitación", end: true },

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import { StatusBadge } from "../components/Badge";
+import { LoadError } from "../components/LoadError";
 import { PowerBiCard } from "../components/PowerBiCard";
 import { ProgressBar } from "../components/ProgressBar";
 import { useLanguage } from "../context/LanguageContext";
@@ -12,12 +13,20 @@ export function DashboardPage() {
   const [items, setItems] = useState<DashboardCourse[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
 
-  useEffect(() => {
-    api.get<{ items: DashboardCourse[]; stats: DashboardStats }>("/me/dashboard").then((res) => {
-      setItems(res.items);
-      setStats(res.stats);
-    });
-  }, []);
+  const [failed, setFailed] = useState(false);
+
+  function load() {
+    setFailed(false);
+    api
+      .get<{ items: DashboardCourse[]; stats: DashboardStats }>("/me/dashboard")
+      .then((res) => {
+        setItems(res.items);
+        setStats(res.stats);
+      })
+      .catch(() => setFailed(true));
+  }
+
+  useEffect(load, []);
 
   // Capacitación sugerida para continuar: primero las que ya empezó (la de fecha
   // límite más próxima), luego las que no ha iniciado; las completadas no cuentan.
@@ -50,6 +59,9 @@ export function DashboardPage() {
         <h2 className="page-title">{t("Capacitaciones asignadas")}</h2>
         <p className="page-subtitle">{t("Continúa donde quedaste o revisa tu progreso general.")}</p>
       </div>
+
+      {failed && <LoadError onRetry={load} />}
+      {!failed && !items && <div className="empty-state">{t("Cargando…")}</div>}
 
       {nextCourse && (
         <div className="card continue-card">

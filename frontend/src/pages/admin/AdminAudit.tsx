@@ -64,8 +64,9 @@ export function AdminAuditPage() {
         <button
           className="btn btn-secondary"
           onClick={() => {
-            setPage(1);
-            load();
+            // Al volver a la página 1 la recarga la hace el efecto.
+            if (page !== 1) setPage(1);
+            else load();
           }}
         >
           {t("Filtrar")}

@@ -55,6 +55,9 @@ export function createApp() {
     cors({
       origin: env.CORS_ORIGIN,
       credentials: true,
+      // El navegador recuerda el permiso previo (preflight) 10 minutos: sin esto
+      // cada envío cuesta dos viajes al servidor.
+      maxAge: 600,
     })
   );
 

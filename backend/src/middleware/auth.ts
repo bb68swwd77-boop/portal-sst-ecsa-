@@ -36,9 +36,20 @@ declare global {
  * nunca confiando únicamente en el contenido de la cookie.
  */
 export async function loadSession(req: Request, res: Response, next: NextFunction) {
+  // Express 4 no captura los rechazos de un middleware async: sin este try, una
+  // caída momentánea de la base de datos apaga todo el servidor.
+  try {
+    await attachCurrentUser(req);
+    next();
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function attachCurrentUser(req: Request) {
   const sessionId = req.signedCookies?.[SESSION_COOKIE];
   const session = await getValidSession(sessionId);
-  if (!session) return next();
+  if (!session) return;
 
   const user = await prisma.user.findUnique({
     where: { id: session.userId },
@@ -48,9 +59,7 @@ export async function loadSession(req: Request, res: Response, next: NextFunctio
     },
   });
 
-  if (!user || !user.isActive) {
-    return next();
-  }
+  if (!user || !user.isActive) return;
 
   req.sessionId = session.id;
   req.currentUser = {
@@ -66,7 +75,6 @@ export async function loadSession(req: Request, res: Response, next: NextFunctio
     canViewDashboard: user.canViewDashboard,
     policyAccepted: user.policyAcceptances.length > 0,
   };
-  next();
 }
 
 /**

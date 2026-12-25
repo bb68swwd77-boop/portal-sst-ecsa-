@@ -78,8 +78,10 @@ export function AdminUsersPage() {
 
   async function handleSearch(e: FormEvent) {
     e.preventDefault();
-    setPage(1);
-    await load();
+    // Al volver a la página 1 la recarga la hace el efecto; pedir aquí la página
+    // anterior podía dejar la lista vacía.
+    if (page !== 1) setPage(1);
+    else await load();
   }
 
   async function handleCreate(e: FormEvent) {
