@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, storedFileUrl } from "../api/client";
 import { useLanguage } from "../context/LanguageContext";
 import { LoadError } from "../components/LoadError";
 import type { Certificate } from "../types";
@@ -38,7 +38,7 @@ export function CertificatesPage() {
       <div className="card-grid">
         {certificates?.map((c) => (
           <div key={c.id} className="card course-card">
-            <div className="course-thumb" style={c.course.imageUrl ? { backgroundImage: `url(${c.course.imageUrl})` } : undefined}>
+            <div className="course-thumb" style={c.course.imageUrl ? { backgroundImage: `url(${storedFileUrl(c.course.imageUrl)})` } : undefined}>
               {!c.course.imageUrl && <span className="course-thumb-fallback">🛡️</span>}
               <img src={badgeCertificado} alt="" className="certificate-badge" />
             </div>

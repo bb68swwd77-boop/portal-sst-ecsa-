@@ -6,6 +6,13 @@ export function apiUrl(path: string) {
   return `${API_URL}${path}`;
 }
 
+// Las miniaturas quedan guardadas con la dirección completa que había al
+// subirlas; se piden siempre por la dirección actual para que viaje la sesión.
+export function storedFileUrl(url: string) {
+  const match = url.match(/\/api\/files\/([\w-]+)$/);
+  return match ? apiUrl(`/files/${match[1]}`) : url;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string, public fields?: Record<string, string[] | undefined>) {
     super(message);
@@ -14,11 +21,10 @@ export class ApiError extends Error {
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
-// El backend vive en un origen distinto al frontend (subdominios separados en
-// producción), así que el JS del frontend no puede leer la cookie CSRF del
-// backend vía document.cookie (pertenece a otro origen). En su lugar, el
-// token se obtiene una vez de GET /auth/csrf (protegido por CORS) y se
-// guarda en memoria para reenviarlo como header en cada mutación.
+// En producción la página pide /api en su propia dirección (Render lo redirige
+// al backend): así las cookies no son "de terceros", que algunos navegadores
+// bloquean. El token CSRF se obtiene de GET /auth/csrf y se guarda en memoria
+// para reenviarlo como header en cada mutación.
 let csrfToken: string | null = null;
 let csrfFetchPromise: Promise<string | null> | null = null;
 

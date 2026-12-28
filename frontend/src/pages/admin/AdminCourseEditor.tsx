@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, apiUrl, ApiError, uploadFile } from "../../api/client";
+import { api, apiUrl, ApiError, uploadFile, storedFileUrl } from "../../api/client";
 import { Modal } from "../../components/Modal";
 import { useToast } from "../../context/ToastContext";
 import { useLanguage } from "../../context/LanguageContext";
@@ -134,7 +134,8 @@ export function AdminCourseEditorPage() {
     setImageUploading(true);
     try {
       const res = await uploadFile<{ file: { id: string } }>("/admin/files/upload-image", file);
-      await saveCourseField("imageUrl", apiUrl(`/files/${res.file.id}`));
+      // El servidor exige una dirección completa.
+      await saveCourseField("imageUrl", new URL(apiUrl(`/files/${res.file.id}`), window.location.origin).href);
     } catch (err) {
       notify(err instanceof ApiError ? t(err.message) : t("No fue posible subir el archivo."), "danger");
     } finally {
@@ -203,7 +204,7 @@ export function AdminCourseEditorPage() {
         </div>
         <div className="field">
           <label>{t("Imagen referencial")}</label>
-          {course.imageUrl && <img src={course.imageUrl} alt="" className="course-image-preview" />}
+          {course.imageUrl && <img src={storedFileUrl(course.imageUrl)} alt="" className="course-image-preview" />}
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" onChange={handleImageUpload} className="mt-8" />
           {imageUploading && <div className="field-hint">{t("Subiendo…")}</div>}
           <div className="field-hint">{t("Máximo 5 MB — JPG, PNG, WEBP o GIF.")}</div>

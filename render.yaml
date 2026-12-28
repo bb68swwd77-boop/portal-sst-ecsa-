@@ -51,8 +51,9 @@ services:
     buildCommand: npm install --include=dev && npm run build
     staticPublishPath: dist
     envVars:
+      # En la misma dirección de la página (ver la regla /api/* más abajo).
       - key: VITE_API_URL
-        value: "https://ecsa-sst-backend.onrender.com/api"
+        value: "/api"
     routes:
       # La API también queda disponible en la dirección de la página, para que las
       # cookies no sean "de terceros". Debe ir antes de la regla de la SPA.

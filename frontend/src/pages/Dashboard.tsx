@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api/client";
+import { api, storedFileUrl } from "../api/client";
 import { StatusBadge } from "../components/Badge";
 import { LoadError } from "../components/LoadError";
 import { PowerBiCard } from "../components/PowerBiCard";
@@ -116,7 +116,7 @@ export function DashboardPage() {
       <div className="card-grid">
         {items?.map((course) => (
           <div key={course.id} className="card course-card">
-            <div className="course-thumb" style={course.imageUrl ? { backgroundImage: `url(${course.imageUrl})` } : undefined}>
+            <div className="course-thumb" style={course.imageUrl ? { backgroundImage: `url(${storedFileUrl(course.imageUrl)})` } : undefined}>
               {!course.imageUrl && <span className="course-thumb-fallback">🛡️</span>}
             </div>
             <div className="course-card-body">
