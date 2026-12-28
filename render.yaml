@@ -54,6 +54,11 @@ services:
       - key: VITE_API_URL
         value: "https://ecsa-sst-backend.onrender.com/api"
     routes:
+      # La API también queda disponible en la dirección de la página, para que las
+      # cookies no sean "de terceros". Debe ir antes de la regla de la SPA.
+      - type: rewrite
+        source: /api/*
+        destination: https://ecsa-sst-backend.onrender.com/api/*
       - type: rewrite
         source: /*
         destination: /index.html
